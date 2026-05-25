@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+  <title>Aethera Clinic | Klinik Reservasi</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: { 500: '#0f6e8c', 600: '#0a5a73', 700: '#074657' },
+            secondary: { 500: '#2c9cbf' }
+          },
+          fontFamily: { 'sans': ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+  body { 
+      background: linear-gradient(135deg, #e0eafc 0%, #cfdef3 100%);
+      font-family: 'Inter', sans-serif;
+      transition: background 0.3s ease;
+    }
+    body.role-selection-bg {
+      background-image: url("background.jpg");
+      background-size: cover;
+      background-position: center;
+      background-attachment: fixed;
+      background-repeat: no-repeat;
+      position: relative;
+    }
+    body.role-selection-bg::before {
+      content: '';
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: -1;
+    }
+    .glass-card { 
+      background: rgba(255, 255, 255, 0.92); 
+      backdrop-filter: blur(10px); 
+      border: 1px solid rgba(255,255,255,0.3);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+    }
+    .stat-card-clickable { transition: all 0.2s ease; cursor: pointer; }
+    .stat-card-clickable:hover { transform: translateY(-4px); box-shadow: 0 10px 25px -5px rgba(0,0,0,0.15); }
+    @media print {
+      body * { visibility: hidden; }
+      .print-area, .print-area * { visibility: visible; }
+      .print-area { position: absolute; top: 0; left: 0; width: 100%; }
+      .no-print { display: none; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 md:p-6">
+<div id="appRoot" class="w-full max-w-7xl mx-auto"></div>
+
+<script>
+function setBodyBackground(hasImage) {
+    if (hasImage) {
+      document.body.classList.add('role-selection-bg');
+    } else {
+      document.body.classList.remove('role-selection-bg');
+    }
+  }
+  // ======================= KONFIGURASI ADMIN =======================
+  let ADMIN_CREDENTIALS = null;
+  
+  let clinicSettings = {
+    clinicName: "Aethera Clinic",
+    clinicAddress: "Jl. Kesehatan No. 123, Yogyakarta",
+    clinicPhone: "(021) 1234-5678",
+    clinicEmail: "aethera@gmail.com",
+    workingHours: "Senin - Sabtu, 08:00 - 20:00"
+  };
+    
+  function showToast(message, type = 'success') {
+    const existingToast = document.querySelector('.custom-toast');
+    if (existingToast) {
+      existingToast.remove();
+    }
+    
+    const toast = document.createElement('div');
+    toast.className = `custom-toast fixed bottom-4 right-4 px-6 py-3 rounded-lg shadow-lg text-white z-50 transition-all duration-300 ${
+      type === 'success' ? 'bg-green-500' : 'bg-red-500'
+    }`;
+    
+    let icon = 'fa-check-circle';
+    if (type === 'error') icon = 'fa-exclamation-circle';
+    if (type === 'info') icon = 'fa-info-circle';
+    
+    toast.innerHTML = `<i class="fas ${icon} mr-2"></i>${message}`;
+    document.body.appendChild(toast);
+    
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(20px)';
+      setTimeout(() => toast.remove(), 300);
+    }, 3000);
+  }
+  
+  function setupInitialAdmin() {
+    const storedAdmin = localStorage.getItem('admin_credentials');
+    if (storedAdmin) {
+      ADMIN_CREDENTIALS = JSON.parse(storedAdmin);
+    } else {
+      const defaultAdmin = {
+        username: "administrator",
+        passwordHash: btoa("AdminRS#2025!")
+      };
+      ADMIN_CREDENTIALS = defaultAdmin;
+      localStorage.setItem('admin_credentials', JSON.stringify(defaultAdmin));
+    }
+    
+    const storedSettings = localStorage.getItem('clinicSettings');
+    if (storedSettings) {
+      clinicSettings = JSON.parse(storedSettings);
+    }
+  }
+  
+  function saveClinicSettings() {
+    localStorage.setItem('clinicSettings', JSON.stringify(clinicSettings));
+  }
+  
+  function verifyAdmin(username, password) {
+    if (!ADMIN_CREDENTIALS) return false;
+    return (username === ADMIN_CREDENTIALS.username && btoa(password) === ADMIN_CREDENTIALS.passwordHash);
+  }
+  
+  function changeAdminPassword(oldPassword, newPassword) {
+    if (verifyAdmin(ADMIN_CREDENTIALS.username, oldPassword)) {
+      ADMIN_CREDENTIALS.passwordHash = btoa(newPassword);
+      localStorage.setItem('admin_credentials', JSON.stringify(ADMIN_CREDENTIALS));
+      return true;
+    }
+    return false;
+  }
+  
+  // ======================= DATA DOKTER =======================
+  let doctors = [
+    { id: "DOC001", name: "dr. Alisha Pratama, Sp.KK", specialization: "Dermatologi & Kelamin", phone: "08111222333", fee: 150000, status: "Available" },
+    { id: "DOC002", name: "dr. Bagas Saputra", specialization: "Dokter Umum", phone: "08144555666", fee: 50000, status: "Available" },
+    { id: "DOC003", name: "dr. Citra Dewi, Sp.PD", specialization: "Penyakit Dalam", phone: "08133444555", fee: 100000, status: "Available" },
+    { id: "DOC004", name: "dr. Dimas Aditya, Sp.N", specialization: "Saraf / Neurologi", phone: "08199887766", fee: 150000, status: "Available" },
+    { id: "DOC005", name: "dr. Elina Wijaya, Sp.JP", specialization: "Jantung / Kardiologi", phone: "08188776655", fee: 150000, status: "Available" },
+    { id: "DOC006", name: "dr. Farhan Hakim, Sp.KG", specialization: "Gigi / Kedokteran Gigi", phone: "08177665544", fee: 80000, status: "Available" }
+  ];
+
+  const storedDoctors = localStorage.getItem('hospitalDoctors');
+  if (storedDoctors) {
+    doctors = JSON.parse(storedDoctors);
+  }
+  
+  const doctorSchedules = {
+    "Senin": [{ doctorId: "DOC001", startTime: "09:00", endTime: "15:00" }, { doctorId: "DOC002", startTime: "08:00", endTime: "18:00" }, { doctorId: "DOC003", startTime: "10:00", endTime: "16:00" }, { doctorId: "DOC005", startTime: "08:00", endTime: "14:00" }],
+    "Selasa": [{ doctorId: "DOC002", startTime: "08:00", endTime: "18:00" }, { doctorId: "DOC003", startTime: "10:00", endTime: "16:00" }, { doctorId: "DOC004", startTime: "13:00", endTime: "17:00" }, { doctorId: "DOC006", startTime: "09:00", endTime: "17:00" }],
+    "Rabu": [{ doctorId: "DOC001", startTime: "09:00", endTime: "15:00" }, { doctorId: "DOC002", startTime: "08:00", endTime: "18:00" }, { doctorId: "DOC005", startTime: "08:00", endTime: "14:00" }, { doctorId: "DOC006", startTime: "09:00", endTime: "17:00" }],
+    "Kamis": [{ doctorId: "DOC002", startTime: "08:00", endTime: "18:00" }, { doctorId: "DOC003", startTime: "10:00", endTime: "16:00" }, { doctorId: "DOC004", startTime: "13:00", endTime: "17:00" }, { doctorId: "DOC006", startTime: "09:00", endTime: "17:00" }],
+    "Jumat": [{ doctorId: "DOC001", startTime: "09:00", endTime: "15:00" }, { doctorId: "DOC002", startTime: "08:00", endTime: "18:00" }, { doctorId: "DOC005", startTime: "08:00", endTime: "14:00" }],
+    "Sabtu": [{ doctorId: "DOC002", startTime: "08:00", endTime: "14:00" }, { doctorId: "DOC004", startTime: "13:00", endTime: "17:00" }],
+    "Minggu": []
+  };
+  
+  const dayNames = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+  
+  function getAvailableDoctorsByDay(dateStr) {
+    const date = new Date(dateStr);
+    const dayName = dayNames[date.getDay()];
+    const schedules = doctorSchedules[dayName] || [];
+    return schedules.map(schedule => {
+      const doctor = doctors.find(d => d.id === schedule.doctorId);
+      if (doctor && doctor.status === "Available") {
+        return { ...doctor, practiceStart: schedule.startTime, practiceEnd: schedule.endTime };
+      }
+      return null;
+    }).filter(d => d !== null);
+  }
+  
+  function isDoctorAvailableOnDay(doctorId, dateStr) {
+    const date = new Date(dateStr);
+    const dayName = dayNames[date.getDay()];
+    const schedules = doctorSchedules[dayName] || [];
+    return schedules.find(s => s.doctorId === doctorId);
+  }
+  
+  let appointments = [];
+  let patients = [];
+  
+  // Counter antrian per spesialisasi
+  let queueCounters = {
+    "Dermatologi & Kelamin": 1,
+    "Dokter Umum": 1,
+    "Penyakit Dalam": 1,
+    "Saraf / Neurologi": 1,
+    "Jantung / Kardiologi": 1,
+    "Gigi / Kedokteran Gigi": 1
+  };
+  
+  function loadDataFromStorage() {
+    const storedAppointments = localStorage.getItem('hospitalAppointments');
+    if (storedAppointments) {
+      appointments = JSON.parse(storedAppointments);
+    } else {
+      appointments = [];
+    }
+    const storedPatients = localStorage.getItem('hospitalPatients');
+    if (storedPatients) {
+      patients = JSON.parse(storedPatients);
+    } else {
+      patients = [];
+    }
+    const storedQueueCounters = localStorage.getItem('queueCounters');
+    if (storedQueueCounters) {
+      queueCounters = JSON.parse(storedQueueCounters);
+    }
+  }
+  
+  function saveAppointments() { localStorage.setItem('hospitalAppointments', JSON.stringify(appointments)); }
+  function savePatients() { localStorage.setItem('hospitalPatients', JSON.stringify(patients)); }
+  function saveQueueCounters() { localStorage.setItem('queueCounters', JSON.stringify(queueCounters)); }
+  
+  function formatDate(dateStr) { return new Date(dateStr).toLocaleDateString('id-ID'); }
+  function formatCurrency(amount) { return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount); }
+  
+  function generateQueueNumber(specialization) {
+    const number = queueCounters[specialization] || 1;
+    queueCounters[specialization] = number + 1;
+    saveQueueCounters();
+
+    // Format nomor antrian: SPESIALIS
+    let prefix = "";
+    if (specialization === "Dermatologi & Kelamin") prefix = "DER";
+    else if (specialization === "Dokter Umum") prefix = "UMU";
+    else if (specialization === "Penyakit Dalam") prefix = "DAL";
+    else if (specialization === "Saraf / Neurologi") prefix = "SAR";
+    else if (specialization === "Jantung / Kardiologi") prefix = "JAN";
+    else if (specialization === "Gigi / Kedokteran Gigi") prefix = "GIG";
+    else prefix = "ANT";
+    
+    return `${prefix}-${String(number).padStart(4, '0')}`;
+  }
+  
+  function startExamination(appointmentId) {
+    const appointment = appointments.find(a => a.id === appointmentId);
+    if (appointment && appointment.status === "Scheduled") {
+      appointment.status = "InProgress";
+      saveAppointments();
+      renderApp();
+      return true;
+    }
+    return false;
+  }
+  
+  function completeAppointment(appointmentId) {
+    const appointment = appointments.find(a => a.id === appointmentId);
+    if (appointment && appointment.status === "InProgress") {
+      appointment.status = "Completed";
+      saveAppointments();
+      renderApp();
+      return true;
+    }
+    return false;
+  }
+  
+  function cancelAppointmentByPatient(appointmentId, email) {
+    const appointment = appointments.find(a => a.id === appointmentId);
+    if (appointment && appointment.status === "Scheduled") {
+      appointments = appointments.filter(a => a.id !== appointmentId);
+      saveAppointments();
+      displayAppointmentsByEmail(email);
+      return true;
+    }
+    return false;
+  }
+  
+  function getStatusBadge(status) {
+    if (status === "Scheduled") {
+      return '<span class="inline-block px-2 py-1 rounded-full text-xs bg-blue-100 text-blue-700"><i class="fas fa-clock"></i> Terjadwal</span>';
+    } else if (status === "InProgress") {
+      return '<span class="inline-block px-2 py-1 rounded-full text-xs bg-yellow-100 text-yellow-700"><i class="fas fa-stethoscope"></i> Sedang Diperiksa</span>';
+    } else {
+      return '<span class="inline-block px-2 py-1 rounded-full text-xs bg-green-100 text-green-700"><i class="fas fa-check-circle"></i> Selesai</span>';
+    }
+  }
+  
+  let currentUserRole = null;
+  let currentView = "dashboard";
+  let adminLoggedIn = false;
+  let patientCurrentView = "booking";
+  let selectedSpecializationFilter = null;
+
+  function renderApp() {
+    const root = document.getElementById("appRoot");
+    if (!currentUserRole) {
+      setBodyBackground(true);
+      root.innerHTML = renderRoleSelection();
+      attachRoleEvents();
+    } else if (currentUserRole === 'admin') {
+      setBodyBackground(false);
+      if (!adminLoggedIn) {
+        root.innerHTML = renderAdminLogin();
+        attachAdminLoginEvents();
+      } else {
+        root.innerHTML = renderAdminSystem();
+        attachAdminEvents();
+      }
+    } else if (currentUserRole === 'patient') {
+      setBodyBackground(false);
+      root.innerHTML = renderPatientInterface();
+      attachPatientEvents();
+    }
+  }
+  
+  function renderRoleSelection() {
+    return `
+      <header class="text-center mb-10">
+        <div class="inline-flex bg-white/30 backdrop-blur-md rounded-full p-4 mb-4">
+          <i class="fas fa-clinic-medical text-5xl text-primary-600"></i>
+        </div>
+        <h1 class="text-5xl font-extrabold bg-gradient-to-r from-primary-700 to-secondary-500 bg-clip-text text-transparent">Aethera Clinic</h1>
+        <p class="text-gray-700 mt-2">Klinik Spesialis Terpercaya</p>
+      </header>
+      <main class="grid md:grid-cols-2 gap-8 max-w-4xl w-full mx-auto">
+        <div class="glass-card rounded-3xl p-8 text-center cursor-pointer transition hover:scale-105" data-role="admin">
+          <div class="bg-primary-600 w-20 h-20 rounded-full flex mx-auto items-center justify-center"><i class="fas fa-shield-alt text-3xl text-white"></i></div>
+          <h2 class="text-2xl font-bold mt-4">Admin Klinik</h2>
+          <p class="text-gray-600 mt-2">Akses khusus manajemen klinik</p>
+          <button class="mt-5 bg-primary-600 text-white px-6 py-2 rounded-xl">Login Admin</button>
+        </div>
+        <div class="glass-card rounded-3xl p-8 text-center cursor-pointer transition hover:scale-105" data-role="patient">
+          <div class="bg-secondary-500 w-20 h-20 rounded-full flex mx-auto items-center justify-center"><i class="fas fa-calendar-check text-3xl text-white"></i></div>
+          <h2 class="text-2xl font-bold mt-4">Pasien / Booking</h2>
+          <p class="text-gray-600 mt-2">Buat janji konsultasi online</p>
+          <button class="mt-5 bg-cyan-600 text-white px-6 py-2 rounded-xl">Masuk ke Form</button>
+        </div>
+      </main>
+      <footer class="text-center mt-10 text-gray-500 text-sm">
+        <p>&copy; 2026 Aethera Clinic. All rights reserved.</p>
+        <p>Jl. Kesehatan No. 123, Yogyakarta | (021) 1234-5678</p>
+      </footer>
+    `;
+  }
+  
+  function attachRoleEvents() {
+    document.querySelectorAll('[data-role]').forEach(el => {
+      el.addEventListener('click', () => {
+        currentUserRole = el.dataset.role;
+        if (currentUserRole === 'admin') adminLoggedIn = false;
+        else if (currentUserRole === 'patient') patientCurrentView = "booking";
+        renderApp();
+      });
+    });
+  }
+  
+  function renderAdminLogin() {
+    return `
+      <div class="min-h-[85vh] flex items-center justify-center">
+        <div class="bg-white rounded-3xl shadow-2xl p-8 w-full max-w-md">
+          <div class="text-center mb-6">
+            <i class="fas fa-lock text-4xl text-primary-600"></i>
+            <h2 class="text-2xl font-bold mt-2">Login Administrator</h2>
+            <p class="text-gray-500 text-sm">Akses terbatas untuk staf Aethera Clinic</p>
+          </div>
+          <form id="adminLoginForm" onsubmit="return false;">
+            <div class="space-y-4">
+              <input type="text" id="adminUsername" placeholder="Username" class="w-full px-5 py-3 rounded-xl border border-gray-200 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none">
+              <input type="password" id="adminPassword" placeholder="Password" class="w-full px-5 py-3 rounded-xl border border-gray-200 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none">
+              <button id="adminLoginBtn" class="w-full bg-primary-600 hover:bg-primary-700 text-white font-bold py-3 rounded-xl transition">Login</button>
+              <button id="backFromAdminLogin" class="w-full text-gray-500 hover:text-gray-700 text-sm py-2">← Kembali ke pilihan peran</button>
+            </div>
+          </form>
+          <div id="adminLoginError" class="mt-4 text-red-500 text-sm text-center"></div>
+        </div>
+      </div>
+    `;
+  }
+  
+  function attachAdminLoginEvents() {
+    document.getElementById('adminLoginBtn')?.addEventListener('click', () => {
+      const username = document.getElementById('adminUsername').value.trim();
+      const password = document.getElementById('adminPassword').value.trim();
+      if (verifyAdmin(username, password)) {
+        adminLoggedIn = true;
+        currentView = "dashboard";
+        renderApp();
+      } else {
+        document.getElementById('adminLoginError').innerText = "❌ Username atau password salah! Akses ditolak.";
+      }
+    });
+    document.getElementById('backFromAdminLogin')?.addEventListener('click', () => {
+      currentUserRole = null;
+      renderApp();
+    });
+  }
+  
+  function renderPatientInterface() {
+    const scheduleHTML = renderDoctorScheduleView();
+    
+    if (patientCurrentView === "doctorSchedule") {
+      return `
+        <div class="glass-card rounded-3xl p-6 md:p-8 shadow-2xl">
+          <div class="flex justify-between items-center border-b pb-4 mb-6">
+            <div><i class="fas fa-calendar-alt text-3xl text-cyan-600"></i><h1 class="text-2xl font-bold inline ml-2">Jadwal Praktek Dokter</h1></div>
+            <div class="space-x-3">
+              <button id="backToBookingBtn" class="bg-primary-600 text-white px-4 py-2 rounded-xl"><i class="fas fa-arrow-left"></i> Kembali ke Booking</button>
+              <button id="backToRoleFromSchedule" class="text-gray-500 hover:text-red-500"><i class="fas fa-sign-out-alt"></i> Kembali</button>
+            </div>
+          </div>
+          ${scheduleHTML}
+        </div>
+      `;
+    }
+    
+    return `
+      <div class="glass-card rounded-3xl p-6 md:p-8 shadow-2xl">
+        <header class="flex justify-between items-center border-b pb-4 mb-6 flex-wrap gap-3">
+          <div><i class="fas fa-clinic-medical text-3xl text-cyan-600"></i><h1 class="text-2xl font-bold inline ml-2">Aethera Clinic - Booking Janji</h1></div>
+          <div class="space-x-3">
+            <button id="viewScheduleBtn" class="bg-green-600 text-white px-4 py-2 rounded-xl"><i class="fas fa-calendar-alt"></i> Lihat Jadwal Dokter</button>
+            <button id="backToRoleFromPatient" class="text-gray-500 hover:text-red-500"><i class="fas fa-sign-out-alt"></i> Kembali</button>
+          </div>
+        </header>
+        <main class="grid lg:grid-cols-2 gap-8">
+          <div class="bg-white/70 rounded-2xl p-6 shadow-md">
+            <h2 class="text-xl font-semibold mb-4"><i class="fas fa-edit text-primary-600"></i> Form Reservasi Baru</h2>
+            <form id="bookingForm" onsubmit="return false;">
+              <div class="space-y-4">
+                <div><label class="font-medium">Nama Lengkap <span class="text-red-500">*</span></label><input type="text" id="patName" class="w-full p-3 border rounded-xl"></div>
+                <div><label class="font-medium">Email <span class="text-red-500">*</span></label><input type="email" id="patEmail" class="w-full p-3 border rounded-xl"></div>
+                <div><label class="font-medium">Nomor Telepon</label><input type="tel" id="patPhone" class="w-full p-3 border rounded-xl"></div>
+                <div><label class="font-medium">Tanggal Konsultasi <span class="text-red-500">*</span></label>
+                  <input type="date" id="patDate" class="w-full p-3 border rounded-xl" min="${new Date().toISOString().split('T')[0]}">
+                  <div id="scheduleInfo" class="text-xs text-gray-500 mt-1"></div>
+                </div>
+                <div><label class="font-medium">Pilih Dokter <span class="text-red-500">*</span></label>
+                  <select id="patDoctorId" class="w-full p-3 border rounded-xl">
+                    <option value="">-- Pilih Dokter --</option>
+                  </select>
+                </div>
+                <div id="timeInfo" class="bg-blue-50 p-3 rounded-xl text-sm text-blue-700">
+                  <i class="fas fa-clock"></i> Pilih tanggal terlebih dahulu untuk melihat dokter yang tersedia
+                </div>
+                <div><label class="font-medium">Keluhan</label><textarea id="patComplaint" rows="3" class="w-full p-3 border rounded-xl" placeholder="Jelaskan keluhan Anda..."></textarea></div>
+                <button id="submitBookingBtn" class="w-full bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-3 rounded-xl"><i class="fas fa-save"></i> Buat Janji</button>
+              </div>
+            </form>
+            <div id="bookingMessage" class="mt-3 text-sm"></div>
+          </div>
+          <div class="bg-white/70 rounded-2xl p-6 shadow-md">
+            <h2 class="text-xl font-semibold mb-4"><i class="fas fa-history text-primary-600"></i> Cek & Batalkan Janji</h2>
+            <div class="mb-4">
+              <label class="font-medium">Masukkan Email untuk melihat janji Anda</label>
+              <div class="flex gap-2 mt-1">
+                <input type="email" id="searchEmailInput" class="flex-1 p-3 border rounded-xl" placeholder="email@contoh.com">
+                <button id="searchAppointmentsBtn" class="bg-primary-600 text-white px-4 rounded-xl"><i class="fas fa-search"></i></button>
+              </div>
+            </div>
+            <div id="appointmentHistoryList" class="max-h-96 overflow-y-auto space-y-3">
+              <div class="text-gray-400 text-center p-4">Masukkan email untuk melihat janji yang pernah dibuat. Anda dapat membatalkan janji yang masih terjadwal.</div>
+            </div>
+            <p class="text-xs text-gray-400 mt-3"><i class="fas fa-database"></i> Data tersimpan permanen di sistem Aethera Clinic.</p>
+          </div>
+        </main>
+        <footer class="mt-8 pt-4 border-t text-center text-gray-400 text-xs">
+          <p>Aethera Clinic - Melayani dengan sepenuh hati | Jam operasional: Senin - Sabtu, 08:00 - 20:00</p>
+        </footer>
+      </div>
+    `;
+  }
+  
+  function renderDoctorScheduleView() {
+    let html = `<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">`;
+    for (const [day, schedules] of Object.entries(doctorSchedules)) {
+      if (schedules.length === 0) {
+        html += `<div class="bg-white rounded-xl p-4 shadow"><h3 class="font-bold text-red-500 text-lg">${day}</h3><p class="text-gray-400">Tutup / Tidak ada jadwal</p></div>`;
+      } else {
+        html += `<div class="bg-white rounded-xl p-4 shadow"><h3 class="font-bold text-primary-600 text-lg border-b pb-2">${day}</h3><ul class="mt-3 space-y-3">`;
+        schedules.forEach(s => {
+          const doctor = doctors.find(d => d.id === s.doctorId);
+          if (doctor) {
+            html += `<li class="border-l-4 border-primary-400 pl-3"><p class="font-semibold">${doctor.name}</p><p class="text-sm text-gray-600">${doctor.specialization}</p><p class="text-xs text-green-600"><i class="fas fa-clock"></i> ${s.startTime} - ${s.endTime}</p></li>`;
+          }
+        });
+        html += `</ul></div>`;
+      }
+    }
+    html += `</div>`;
+    return html;
+  }
+  
+  function updateDoctorListByDate() {
+    const date = document.getElementById('patDate')?.value;
+    const doctorSelect = document.getElementById('patDoctorId');
+    const scheduleInfo = document.getElementById('scheduleInfo');
+    const timeInfo = document.getElementById('timeInfo');
+    
+    if (!date || !doctorSelect) return;
+    
+    const availableDoctors = getAvailableDoctorsByDay(date);
+    const dateObj = new Date(date);
+    const dayName = dayNames[dateObj.getDay()];
+    
+    if (availableDoctors.length === 0) {
+      doctorSelect.innerHTML = '<option value="">-- Tidak ada dokter yang praktek --</option>';
+      scheduleInfo.innerHTML = `<i class="fas fa-times-circle text-red-500"></i> Klinik tutup pada hari ${dayName}`;
+      scheduleInfo.className = "text-xs text-red-500 mt-1";
+      timeInfo.innerHTML = `<i class="fas fa-info-circle"></i> Maaf, tidak ada jadwal praktek pada hari ${dayName}. Silakan pilih tanggal lain.`;
+      return;
+    }
+    
+    let options = '<option value="">-- Pilih Dokter --</option>';
+    availableDoctors.forEach(doc => {
+      options += `<option value="${doc.id}">${doc.name} - ${doc.specialization} (Praktek: ${doc.practiceStart} - ${doc.practiceEnd})</option>`;
+    });
+    doctorSelect.innerHTML = options;
+    
+    scheduleInfo.innerHTML = `<i class="fas fa-check-circle text-green-500"></i> ${availableDoctors.length} dokter tersedia pada hari ${dayName}`;
+    scheduleInfo.className = "text-xs text-green-600 mt-1";
+    timeInfo.innerHTML = `<i class="fas fa-clock"></i> Jam praktek akan menyesuaikan jadwal dokter yang dipilih`;
+  }
+  
+  function saveNewAppointmentFromPatient() {
+    const name = document.getElementById('patName')?.value.trim();
+    const email = document.getElementById('patEmail')?.value.trim();
+    const phone = document.getElementById('patPhone')?.value.trim();
+    const doctorId = document.getElementById('patDoctorId')?.value;
+    const date = document.getElementById('patDate')?.value;
+    const complaint = document.getElementById('patComplaint')?.value.trim() || "-";
+    
+    if (!name || !email || !doctorId || !date) {
+      document.getElementById('bookingMessage').innerHTML = '<span class="text-red-500">⚠️ Harap isi Nama, Email, Dokter, dan Tanggal!</span>';
+      return;
+    }
+    
+    const selectedDoctor = doctors.find(d => d.id === doctorId);
+    if (!selectedDoctor) return;
+    
+    const practiceSchedule = isDoctorAvailableOnDay(doctorId, date);
+    if (!practiceSchedule) {
+      document.getElementById('bookingMessage').innerHTML = '<span class="text-red-500">⚠️ Dokter tidak praktek pada tanggal yang dipilih!</span>';
+      return;
+    }
+    
+    const queueNumber = generateQueueNumber(selectedDoctor.specialization);
+    const defaultTime = practiceSchedule.startTime;
+    
+    const newId = "APT" + Date.now() + Math.floor(Math.random() * 1000);
+    appointments.push({
+      id: newId, queueNumber: queueNumber,
+      patientName: name, patientEmail: email, patientPhone: phone,
+      doctorId: selectedDoctor.id, doctorName: selectedDoctor.name,
+      specialization: selectedDoctor.specialization, date: date, time: defaultTime,
+      status: "Scheduled", complaint: complaint, createdAt: new Date().toISOString()
+    });
+    saveAppointments();
+    
+    const existingPatient = patients.find(p => p.email === email);
+    if (!existingPatient) {
+      patients.push({ id: "PAT" + Date.now(), name, email, phone, registeredAt: new Date().toISOString() });
+      savePatients();
+    }
+    
+    document.getElementById('bookingMessage').innerHTML = `<span class="text-green-600">✅ Janji berhasil dibuat! Nomor Antrian Anda: ${queueNumber} | Jam: ${defaultTime}</span>`;
+    document.getElementById('patName').value = '';
+    document.getElementById('patPhone').value = '';
+    document.getElementById('patComplaint').value = '';
+    
+    const searchEmail = document.getElementById('searchEmailInput');
+    if(searchEmail) { searchEmail.value = email; displayAppointmentsByEmail(email); }
+  }
+  
+  function displayAppointmentsByEmail(email) {
+    if (!email) {
+      document.getElementById('appointmentHistoryList').innerHTML = '<div class="text-gray-400 text-center p-4">Masukkan email untuk melihat janji.</div>';
+      return;
+    }
+    const userAppointments = appointments.filter(a => a.patientEmail.toLowerCase() === email.toLowerCase());
+    if (userAppointments.length === 0) {
+      document.getElementById('appointmentHistoryList').innerHTML = '<div class="bg-amber-50 p-4 rounded-xl text-amber-700">📭 Belum ada janji dengan email ini. Silakan buat janji baru.</div>';
+      return;
+    }
+    
+    const html = `<div class="space-y-3">${userAppointments.map(app => `
+      <div class="bg-white rounded-xl p-4 shadow-sm border-l-4 ${app.status === 'Scheduled' ? 'border-primary-500' : (app.status === 'InProgress' ? 'border-yellow-500' : 'border-gray-400')}">
+        <div class="flex justify-between items-start flex-wrap">
+          <div>
+            <p class="font-bold text-lg">🎫 Nomor Antrian: ${app.queueNumber}</p>
+            <p class="font-semibold">${app.doctorName}</p>
+            <p class="text-sm text-gray-600">${app.specialization}</p>
+            <p class="text-sm">📅 ${formatDate(app.date)} | ⏰ ${app.time}</p>
+            <p class="text-sm text-gray-600">Keluhan: ${app.complaint.substring(0,60)}${app.complaint.length > 60 ? '...' : ''}</p>
+            ${app.status === 'Scheduled' ? '<span class="inline-block mt-2 px-2 py-0.5 rounded-full text-xs bg-blue-100 text-blue-700"><i class="fas fa-clock"></i> Terjadwal</span>' : (app.status === 'InProgress' ? '<span class="inline-block mt-2 px-2 py-0.5 rounded-full text-xs bg-yellow-100 text-yellow-700"><i class="fas fa-stethoscope"></i> Sedang Diperiksa</span>' : '<span class="inline-block mt-2 px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-700"><i class="fas fa-check-circle"></i> Selesai</span>')}
+          </div>
+          ${app.status === 'Scheduled' ? `
+            <button class="cancelPatientAppBtn bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center gap-2" data-id="${app.id}" data-email="${app.patientEmail}">
+              <i class="fas fa-times-circle"></i> Batalkan Janji
+            </button>
+          ` : (app.status === 'InProgress' ? '<span class="text-yellow-600 text-sm"><i class="fas fa-spinner fa-pulse"></i> Sedang dalam pemeriksaan</span>' : '<span class="text-gray-400 text-sm"><i class="fas fa-check-circle"></i> Konsultasi selesai</span>')}
+        </div>
+      </div>
+    `).join('')}</div>`;
+    
+    document.getElementById('appointmentHistoryList').innerHTML = html;
+    
+    document.querySelectorAll('.cancelPatientAppBtn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const appointmentId = btn.dataset.id;
+        const patientEmail = btn.dataset.email;
+        
+        if (confirm('Apakah Anda yakin ingin membatalkan janji ini? Tindakan ini tidak dapat dibatalkan.')) {
+          cancelAppointmentByPatient(appointmentId, patientEmail);
+          const historyDiv = document.getElementById('appointmentHistoryList');
+          if (historyDiv) {
+            const tempMsg = document.createElement('div');
+            tempMsg.className = 'bg-green-100 text-green-700 p-3 rounded-xl mb-3 text-center';
+            tempMsg.innerHTML = '<i class="fas fa-check-circle"></i> Janji berhasil dibatalkan!';
+            historyDiv.insertBefore(tempMsg, historyDiv.firstChild);
+            setTimeout(() => tempMsg.remove(), 3000);
+          }
+        }
+      });
+    });
+  }
+  
+  function attachPatientEvents() {
+    document.getElementById('submitBookingBtn')?.addEventListener('click', saveNewAppointmentFromPatient);
+    document.getElementById('searchAppointmentsBtn')?.addEventListener('click', () => {
+      const email = document.getElementById('searchEmailInput')?.value.trim();
+      if (email) displayAppointmentsByEmail(email);
+      else alert("Masukkan email terlebih dahulu");
+    });
+    document.getElementById('backToRoleFromPatient')?.addEventListener('click', () => { currentUserRole = null; renderApp(); });
+    document.getElementById('viewScheduleBtn')?.addEventListener('click', () => { patientCurrentView = "doctorSchedule"; renderApp(); });
+    document.getElementById('backToBookingBtn')?.addEventListener('click', () => { patientCurrentView = "booking"; renderApp(); });
+    document.getElementById('backToRoleFromSchedule')?.addEventListener('click', () => { currentUserRole = null; renderApp(); });
+    document.getElementById('searchEmailInput')?.addEventListener('keypress', (e) => { if(e.key === 'Enter') displayAppointmentsByEmail(e.target.value.trim()); });
+    document.getElementById('patDate')?.addEventListener('change', updateDoctorListByDate);
+  }
+  
+  function renderAdminSystem() {
+    const navItems = [
+      { id: "dashboard", label: "Dashboard", icon: "tachometer-alt" },
+      { id: "appointments", label: "Appointments", icon: "calendar-check" },
+      { id: "patients", label: "Patients", icon: "users" },
+      { id: "doctors", label: "Dokter", icon: "user-md" },
+      { id: "schedule", label: "Schedule", icon: "clock" },
+      { id: "reports", label: "Reports", icon: "chart-line" },
+      { id: "settings", label: "Settings", icon: "cog" },
+      { id: "changePassword", label: "Ganti Password", icon: "key" }
+    ];
+    return `
+      <div class="flex flex-col md:flex-row bg-white/80 rounded-3xl shadow-2xl overflow-hidden">
+        <header class="w-full md:w-72 bg-white/70 p-5 border-r">
+          <div class="flex items-center gap-3 mb-8"><i class="fas fa-clinic-medical text-3xl text-primary-600"></i><span class="font-bold text-xl">Aethera Clinic</span></div>
+          ${navItems.map(item => `<div class="nav-item-admin flex items-center gap-3 px-4 py-3 rounded-xl cursor-pointer ${currentView === item.id ? 'bg-indigo-50 text-primary-700 font-semibold' : 'hover:bg-gray-100'}" data-view="${item.id}"><i class="fas fa-${item.icon} w-5"></i><span>${item.label}</span></div>`).join('')}
+          <div class="mt-10 pt-6 border-t"><button id="adminLogoutBtn" class="flex items-center gap-2 text-red-600 w-full px-4 py-2 rounded-xl"><i class="fas fa-sign-out-alt"></i> Logout</button></div>
+        </header>
+        <main class="flex-1 p-6 md:p-8 overflow-auto max-h-[85vh]">${renderAdminContent()}</main>
+        <footer class="hidden md:block absolute bottom-0 right-0 text-xs text-gray-400 p-2">
+          Aethera Clinic v1.0
+        </footer>
+      </div>
+    `;
+  }
+  
+  function renderAdminContent() {
+    if (currentView === "dashboard") return adminDashboard();
+    if (currentView === "appointments") return adminAppointments();
+    if (currentView === "patients") return adminPatients();
+    if (currentView === "doctors") return adminDoctors();
+    if (currentView === "schedule") return adminScheduleView();
+    if (currentView === "reports") return adminReports();
+    if (currentView === "settings") return adminSettings();
+    if (currentView === "changePassword") return adminChangePassword();
+    return adminDashboard();
+  }
+  
+  function showAntrianBySpesialisasi(specialization) {
+    selectedSpecializationFilter = specialization;
+    renderApp();
+    setTimeout(() => {
+      const tableElement = document.getElementById('antrian-table');
+      if (tableElement) tableElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  }
+  
+  function adminDashboard() {
+    const today = new Date().toISOString().split('T')[0];
+    const todayAppointments = appointments.filter(a => a.date === today && (a.status === "Scheduled" || a.status === "InProgress"));
+    const totalPatients = patients.length;
+    const todayDate = new Date();
+    const todayDayName = dayNames[todayDate.getDay()];
+    const activeDoctorsToday = doctorSchedules[todayDayName] || [];
+    const activeDoctorsCount = activeDoctorsToday.length;
+    
+    // Hitung antrian per spesialisasi hari ini
+    const antrianPerSpesialisasi = {};
+    doctors.forEach(doc => {
+      antrianPerSpesialisasi[doc.specialization] = todayAppointments.filter(a => a.specialization === doc.specialization).length;
+    });
+    
+    // HTML untuk card dashboard
+    const specializationCards = Object.entries(antrianPerSpesialisasi).map(([spec, count]) => {
+      let bgColor = "bg-blue-50";
+      let borderColor = "border-blue-500";
+      let icon = "fa-stethoscope";
+      if (spec.includes("Dermatologi")) { bgColor = "bg-pink-50"; borderColor = "border-pink-500"; icon = "fa-hand-dots"; }
+      else if (spec.includes("Umum")) { bgColor = "bg-green-50"; borderColor = "border-green-500"; icon = "fa-user-md"; }
+      else if (spec.includes("Penyakit Dalam")) { bgColor = "bg-purple-50"; borderColor = "border-purple-500"; icon = "fa-lungs"; }
+      else if (spec.includes("Saraf")) { bgColor = "bg-indigo-50"; borderColor = "border-indigo-500"; icon = "fa-brain"; }
+      else if (spec.includes("Jantung")) { bgColor = "bg-red-50"; borderColor = "border-red-500"; icon = "fa-heartbeat"; }
+      else if (spec.includes("Gigi")) { bgColor = "bg-teal-50"; borderColor = "border-teal-500"; icon = "fa-tooth"; }
+      
+      return `
+        <div class="stat-card-clickable ${bgColor} rounded-xl p-4 shadow-sm border-l-4 ${borderColor} transition hover:shadow-md" onclick="showAntrianBySpesialisasi('${spec.replace(/'/g, "\\'")}')">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-gray-500 text-xs uppercase tracking-wide">Antrian</p>
+              <p class="text-2xl font-bold">${count}</p>
+              <p class="text-xs font-medium text-gray-700 mt-1">${spec}</p>
+            </div>
+            <div class="${bgColor} p-2 rounded-full"><i class="fas ${icon} text-xl ${borderColor.replace('border-', 'text-')}"></i></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+    
+    // Filter antrian berdasarkan spesialisasi yang dipilih
+    let filteredTodayAppointments = todayAppointments;
+    let filterTitle = "Semua Antrian Hari Ini";
+    if (selectedSpecializationFilter) {
+      filteredTodayAppointments = todayAppointments.filter(a => a.specialization === selectedSpecializationFilter);
+      filterTitle = `Antrian ${selectedSpecializationFilter} Hari Ini`;
+    }
+    
+    return `
+      <div>
+        <h1 class="text-2xl font-bold">Dashboard Aethera Clinic</h1>
+        
+        <!-- 3 Card Utama (bisa diklik) -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
+          <div class="stat-card-clickable bg-white rounded-2xl p-6 shadow-md border-l-4 border-primary-500" onclick="currentView='appointments'; renderApp();">
+            <div class="flex items-center justify-between">
+              <div><p class="text-gray-500 text-sm">Antrian Hari Ini</p><p class="text-4xl font-bold text-primary-600">${todayAppointments.length}</p><p class="text-xs text-gray-400 mt-1">${formatDate(today)}</p></div>
+              <div class="bg-primary-100 p-3 rounded-full"><i class="fas fa-calendar-day text-2xl text-primary-600"></i></div>
+            </div>
+          </div>
+          <div class="stat-card-clickable bg-white rounded-2xl p-6 shadow-md border-l-4 border-green-500" onclick="currentView='patients'; renderApp();">
+            <div class="flex items-center justify-between">
+              <div><p class="text-gray-500 text-sm">Total Pasien Terdaftar</p><p class="text-4xl font-bold text-green-600">${totalPatients}</p><p class="text-xs text-gray-400 mt-1">Seluruh pasien aktif</p></div>
+              <div class="bg-green-100 p-3 rounded-full"><i class="fas fa-users text-2xl text-green-600"></i></div>
+            </div>
+          </div>
+          <div class="stat-card-clickable bg-white rounded-2xl p-6 shadow-md border-l-4 border-cyan-500" onclick="currentView='doctors'; renderApp();">
+            <div class="flex items-center justify-between">
+              <div><p class="text-gray-500 text-sm">Dokter Aktif Hari Ini</p><p class="text-4xl font-bold text-cyan-600">${activeDoctorsCount}</p><p class="text-xs text-gray-400 mt-1">dari ${doctors.length} total dokter</p></div>
+              <div class="bg-cyan-100 p-3 rounded-full"><i class="fas fa-user-md text-2xl text-cyan-600"></i></div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Card Antrian per Spesialisasi (bisa diklik) -->
+        <div class="mt-6">
+          <h3 class="font-semibold text-lg mb-3"><i class="fas fa-chart-line"></i> Antrian per Spesialisasi (klik untuk filter)</h3>
+          <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            ${specializationCards}
+          </div>
+        </div>
+        
+        <!-- Tabel Antrian Hari Ini -->
+        <div class="bg-white mt-6 p-5 rounded-2xl shadow">
+          <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
+            <h3 class="font-semibold text-lg"><i class="fas fa-list"></i> ${filterTitle}</h3>
+            <div class="flex gap-2">
+              ${selectedSpecializationFilter ? `<button onclick="selectedSpecializationFilter=null; renderApp();" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-3 py-1 rounded-lg text-xs transition"><i class="fas fa-times"></i> Hapus Filter</button>` : ''}
+              <span class="text-xs text-gray-400">${filteredTodayAppointments.length} pasien</span>
+            </div>
+          </div>
+          ${filteredTodayAppointments.length > 0 ? `<div class="overflow-x-auto" id="antrian-table"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="p-3 text-left">Antrian</th><th class="p-3 text-left">Pasien</th><th class="p-3 text-left">Dokter</th><th class="p-3 text-left">Spesialisasi</th><th class="p-3 text-left">Waktu</th><th class="p-3 text-left">Status</th><th class="p-3 text-center">Aksi</th></tr></thead><tbody>${filteredTodayAppointments.map(a => `<tr class="border-b hover:bg-gray-50"><td class="p-3 font-bold">${a.queueNumber}</td><td class="p-3">${a.patientName}</td><td class="p-3">${a.doctorName}</td><td class="p-3">${a.specialization}</td><td class="p-3">${a.time}</td><td class="p-3">${getStatusBadge(a.status)}</td><td class="p-3 text-center">${a.status === 'Scheduled' ? `<button class="startExaminationBtn bg-yellow-500 hover:bg-yellow-600 text-white px-3 py-1 rounded-lg text-xs" data-id="${a.id}"><i class="fas fa-stethoscope"></i> Mulai Periksa</button>` : (a.status === 'InProgress' ? `<button class="completeAppointmentBtn bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded-lg text-xs" data-id="${a.id}"><i class="fas fa-check-circle"></i> Selesai</button>` : '<span class="text-gray-400 text-xs">Selesai</span>')}</td></tr>`).join('')}</tbody>}</table></div>` : `<div class="text-center text-gray-400 py-8"><i class="fas fa-calendar-day text-4xl mb-2 block"></i>Tidak ada antrian untuk ${selectedSpecializationFilter ? `spesialisasi ${selectedSpecializationFilter}` : 'hari ini'}</div>`}
+        </div>
+      </div>
+    `;
+  }
+  
+  function adminAppointments() {
+    const allAppointments = [...appointments].sort((a,b) => new Date(b.date) - new Date(a.date));
+    return `<div><div class="flex justify-between items-center mb-4"><h2 class="text-2xl font-bold">Semua Janji</h2><button id="newApptAdminBtn" class="bg-primary-600 text-white px-4 py-2 rounded-xl">+ Tambah Janji</button></div><div class="bg-white mt-4 p-4 rounded-2xl overflow-x-auto"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="p-3">Antrian</th><th>Pasien</th><th>Dokter</th><th>Spesialisasi</th><th>Tanggal</th><th>Waktu</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${allAppointments.map(a => `<tr class="border-b"><td class="p-3 font-bold">${a.queueNumber}</td><td class="p-3">${a.patientName}</td><td class="p-3">${a.doctorName}</td><td class="p-3">${a.specialization}</td><td class="p-3">${formatDate(a.date)}</td><td class="p-3">${a.time}</td><td class="p-3">${getStatusBadge(a.status)}</td><td class="p-3">${a.status === 'Scheduled' ? `<button class="startExaminationBtn bg-yellow-500 text-white px-2 py-1 rounded text-xs mr-1" data-id="${a.id}"><i class="fas fa-stethoscope"></i> Mulai</button>` : ''}${a.status === 'InProgress' ? `<button class="completeAppointmentBtn bg-green-500 text-white px-2 py-1 rounded text-xs mr-1" data-id="${a.id}"><i class="fas fa-check"></i> Selesai</button>` : ''}<button class="adminCancelAppt text-red-500" data-id="${a.id}"><i class="fas fa-trash"></i></button></td></tr>`).join('')}</tbody>}</table></div></div>`;
+  }
+  
+  function adminPatients() {
+  const addPatientForm = `
+    <div id="addPatientForm" class="hidden mt-4 bg-gray-50 p-4 rounded-xl border">
+      <h3 class="font-semibold mb-3">Tambah Pasien Baru</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <input type="text" id="newPatientName" placeholder="Nama Lengkap" class="p-2 border rounded-lg">
+        <input type="email" id="newPatientEmail" placeholder="Email" class="p-2 border rounded-lg">
+        <input type="text" id="newPatientPhone" placeholder="Nomor Telepon" class="p-2 border rounded-lg">
+        <input type="text" id="newPatientAddress" placeholder="Alamat (opsional)" class="p-2 border rounded-lg">
+      </div>
+      <div class="mt-3 flex gap-2">
+        <button id="confirmAddPatientBtn" class="bg-green-600 text-white px-4 py-2 rounded-lg">Simpan</button>
+        <button id="cancelAddPatientBtn" class="bg-gray-400 text-white px-4 py-2 rounded-lg">Batal</button>
+      </div>
+    </div>
+  `;
+
+  return `<div>
+    <div class="flex justify-between items-center">
+      <h2 class="text-2xl font-bold">Data Pasien</h2>
+      <button id="addPatientBtn" class="bg-primary-600 text-white px-4 py-2 rounded-xl transition hover:bg-primary-700">+ Pasien Baru</button>
+    </div>
+    ${addPatientForm}
+    <div class="bg-white mt-4 p-4 rounded-2xl overflow-x-auto shadow">
+      <table class="w-full">
+        <thead class="bg-gray-50">
+          <tr>
+            <th class="p-3 text-left">ID</th>
+            <th class="p-3 text-left">Nama</th>
+            <th class="p-3 text-left">Email</th>
+            <th class="p-3 text-left">Telepon</th>
+            <th class="p-3 text-left">Alamat</th>
+            <th class="p-3 text-center">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${patients.map(p => `
+            <tr class="border-b hover:bg-gray-50">
+              <td class="p-3 text-sm">${p.id}</td>
+              <td class="p-3 font-medium">${p.name}</td>
+              <td class="p-3">${p.email}</td>
+              <td class="p-3">${p.phone || '-'}</td>
+              <td class="p-3">${p.address || '-'}</td>
+              <td class="p-3 text-center">
+                <button class="adminDeletePatient text-red-500 hover:text-red-700 transition" data-id="${p.id}" title="Hapus Pasien">
+                  <i class="fas fa-trash-alt text-lg"></i>
+                </button>
+              </td>
+            </tr>
+          `).join('')}
+          ${patients.length === 0 ? `
+            <tr>
+              <td colspan="6" class="p-8 text-center text-gray-400">
+                <i class="fas fa-users text-4xl mb-2 block"></i>
+                Belum ada data pasien. Klik tombol "+ Pasien Baru" untuk menambahkan.
+              </td>
+            </tr>
+          ` : ''}
+        </tbody>
+      </table>
+    </div>
+  </div>`;
+}
+  
+  function adminDoctors() {
+  // Form tambah dokter (awalnya hidden, muncul saat klik tombol)
+  const addDoctorForm = `
+    <div id="addDoctorForm" class="hidden mt-4 bg-gray-50 p-4 rounded-xl border">
+      <h3 class="font-semibold mb-3">Tambah Dokter Baru</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <input type="text" id="newDoctorName" placeholder="Nama Lengkap" class="p-2 border rounded-lg">
+        <input type="text" id="newDoctorSpecialization" placeholder="Spesialisasi" class="p-2 border rounded-lg">
+        <input type="text" id="newDoctorPhone" placeholder="Nomor Telepon" class="p-2 border rounded-lg">
+        <input type="number" id="newDoctorFee" placeholder="Biaya Konsultasi" class="p-2 border rounded-lg">
+      </div>
+      <div class="mt-3 flex gap-2">
+        <button id="confirmAddDoctorBtn" class="bg-green-600 text-white px-4 py-2 rounded-lg">Simpan</button>
+        <button id="cancelAddDoctorBtn" class="bg-gray-400 text-white px-4 py-2 rounded-lg">Batal</button>
+      </div>
+    </div>
+  `;
+
+  return `<div>
+    <div class="flex justify-between items-center">
+      <h2 class="text-2xl font-bold">Daftar Dokter</h2>
+      <button id="addDoctorBtn" class="bg-primary-600 text-white px-4 py-2 rounded-xl">+ Dokter Baru</button>
+    </div>
+    ${addDoctorForm}
+    <div class="bg-white mt-4 p-4 rounded-2xl overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-gray-50">
+          <tr>
+            <th class="p-3">ID</th>
+            <th class="p-3">Nama Dokter</th>
+            <th class="p-3">Spesialisasi</th>
+            <th class="p-3">Fee</th>
+            <th class="p-3">Status</th>
+            <th class="p-3">Toggle</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${doctors.map(d => `
+            <tr class="border-b">
+              <td class="p-3">${d.id}</td>
+              <td class="p-3">${d.name}</td>
+              <td class="p-3">${d.specialization}</td>
+              <td class="p-3">${formatCurrency(d.fee)}</td>
+              <td class="p-3">
+                <span class="status-badge-${d.id} px-2 py-1 rounded-full text-xs ${d.status === 'Available' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}">
+                  ${d.status === 'Available' ? 'Tersedia' : 'Libur'}
+                </span>
+              </td>
+              <td class="p-3">
+                <button class="toggleDoctorStatusBtn" data-id="${d.id}" data-status="${d.status}">
+                  <i class="fas fa-toggle-${d.status === 'Available' ? 'on' : 'off'} text-2xl ${d.status === 'Available' ? 'text-primary-600' : 'text-gray-400'}"></i>
+                </button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  </div>`;
+}
+  
+  function adminScheduleView() {
+    let scheduleHTML = `<div><h2 class="text-2xl font-bold">Jadwal Praktek Dokter per Hari</h2><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">`;
+    for (const [day, schedules] of Object.entries(doctorSchedules)) {
+      if (schedules.length === 0) { scheduleHTML += `<div class="bg-white p-4 rounded-xl"><h3 class="font-bold text-red-500">${day}</h3><p class="text-gray-400">Tutup / Tidak ada jadwal</p></div>`; } 
+      else { scheduleHTML += `<div class="bg-white p-4 rounded-xl"><h3 class="font-bold text-primary-600">${day}</h3><ul class="mt-2 space-y-1 text-sm">`; schedules.forEach(s => { const doctor = doctors.find(d => d.id === s.doctorId); if (doctor) { scheduleHTML += `<li><span class="font-medium">${doctor.name}</span><br><span class="text-gray-500">${doctor.specialization}</span><br><span class="text-xs">⏰ ${s.startTime} - ${s.endTime}</span></li>`; } }); scheduleHTML += `</ul></div>`; }
+    }
+    scheduleHTML += `</div></div>`;
+    return scheduleHTML;
+  }
+  
+  function adminReports() {
+    return `<div><h2 class="text-2xl font-bold">Laporan Klinik</h2><div class="bg-white p-5 rounded-2xl mt-4"><div class="grid grid-cols-2 gap-4 mb-6"><div><label class="font-medium">Dari Tanggal</label><input type="date" id="reportStartDate" class="w-full p-2 border rounded-lg"></div><div><label class="font-medium">Sampai Tanggal</label><input type="date" id="reportEndDate" class="w-full p-2 border rounded-lg"></div></div><button id="filterReportBtn" class="bg-primary-600 text-white px-4 py-2 rounded-lg mr-2"><i class="fas fa-filter"></i> Filter</button><button id="printReportBtn" class="bg-gray-800 text-white px-4 py-2 rounded-lg"><i class="fas fa-print"></i> Print Laporan</button><div id="reportResult" class="mt-6 print-area"></div></div></div>`;
+  }
+  
+  function generateReportHTML(startDate, endDate) {
+    let filteredApps = [...appointments];
+    if (startDate && endDate) { filteredApps = appointments.filter(a => a.date >= startDate && a.date <= endDate); }
+    const totalRevenue = filteredApps.reduce((sum, a) => { const d = doctors.find(doc => doc.id === a.doctorId); return sum + (d ? d.fee : 0); }, 0);
+    return `<div class="bg-white p-6 rounded-xl" id="printContent"><div class="text-center border-b pb-4 mb-4"><h2 class="text-2xl font-bold">${clinicSettings.clinicName}</h2><p>${clinicSettings.clinicAddress}</p><p>Telp: ${clinicSettings.clinicPhone} | Email: ${clinicSettings.clinicEmail}</p><h3 class="text-xl font-semibold mt-4">LAPORAN KUNJUNGAN PASIEN</h3><p>Periode: ${startDate ? formatDate(startDate) : 'Semua'} - ${endDate ? formatDate(endDate) : 'Semua'}</p></div><div class="grid grid-cols-3 gap-4 mb-6"><div class="bg-gray-100 p-3 rounded text-center"><p class="font-bold text-2xl">${filteredApps.length}</p><p>Total Janji</p></div><div class="bg-gray-100 p-3 rounded text-center"><p class="font-bold text-2xl">${patients.length}</p><p>Total Pasien</p></div><div class="bg-gray-100 p-3 rounded text-center"><p class="font-bold text-2xl">${formatCurrency(totalRevenue)}</p><p>Pendapatan</p></div></div><h4 class="font-semibold mb-2">Detail Janji:</h4><table class="w-full border-collapse border"><thead class="bg-gray-100"><tr><th class="border p-2">Antrian</th><th class="border p-2">Pasien</th><th class="border p-2">Dokter</th><th class="border p-2">Spesialisasi</th><th class="border p-2">Tanggal</th><th class="border p-2">Waktu</th><th class="border p-2">Status</th></tr></thead><tbody>${filteredApps.map(a => `<tr><td class="border p-2 text-center">${a.queueNumber}</td><td class="border p-2">${a.patientName}</td><td class="border p-2">${a.doctorName}</td><td class="border p-2">${a.specialization}</td><td class="border p-2">${formatDate(a.date)}</td><td class="border p-2">${a.time}</td><td class="border p-2">${a.status === 'Scheduled' ? 'Terjadwal' : (a.status === 'InProgress' ? 'Sedang Diperiksa' : 'Selesai')}</td></tr>`).join('')}</tbody></table><div class="mt-6 text-right"><p>Dicetak pada: ${new Date().toLocaleString('id-ID')}</p><p class="mt-4">Mengetahui,<br><br><br>_________________________<br>Administrator Klinik</p></div></div>`;
+  }
+  
+  function adminSettings() {
+    return `<div><h2 class="text-2xl font-bold">Pengaturan Klinik</h2><div class="bg-white p-6 rounded-2xl mt-4 space-y-4 max-w-2xl"><div><label class="font-medium">Nama Klinik</label><input type="text" id="setClinicName" value="${clinicSettings.clinicName}" class="w-full p-3 border rounded-xl"></div><div><label class="font-medium">Alamat</label><input type="text" id="setClinicAddress" value="${clinicSettings.clinicAddress}" class="w-full p-3 border rounded-xl"></div><div><label class="font-medium">Nomor Telepon</label><input type="text" id="setClinicPhone" value="${clinicSettings.clinicPhone}" class="w-full p-3 border rounded-xl"></div><div><label class="font-medium">Email</label><input type="email" id="setClinicEmail" value="${clinicSettings.clinicEmail}" class="w-full p-3 border rounded-xl"></div><div><label class="font-medium">Jam Operasional</label><input type="text" id="setWorkingHours" value="${clinicSettings.workingHours}" class="w-full p-3 border rounded-xl"></div><button id="saveSettingsBtn" class="bg-primary-600 text-white px-6 py-2 rounded-xl">Simpan Pengaturan</button><div id="settingsMsg" class="text-sm"></div></div></div>`;
+  }
+  
+  function adminChangePassword() {
+    return `<div><h2 class="text-2xl font-bold">Ganti Password Admin</h2><div class="bg-white p-6 rounded-2xl mt-4 space-y-4 max-w-md"><input type="password" id="oldPass" placeholder="Password Lama" class="w-full p-3 border rounded-xl"><input type="password" id="newPass" placeholder="Password Baru" class="w-full p-3 border rounded-xl"><input type="password" id="confirmPass" placeholder="Konfirmasi Password Baru" class="w-full p-3 border rounded-xl"><button id="changePassBtn" class="bg-primary-600 text-white px-6 py-2 rounded-xl">Ubah Password</button><div id="passMsg"></div><p class="text-xs text-gray-500">⚠️ Password default: AdminRS#2025! (harap ganti setelah login pertama)</p></div></div>`;
+  }
+  
+  function attachAdminEvents() {
+    document.querySelectorAll('.nav-item-admin').forEach(el => { el.addEventListener('click', () => { currentView = el.dataset.view; renderApp(); }); });
+    document.getElementById('adminLogoutBtn')?.addEventListener('click', () => { adminLoggedIn = false; currentUserRole = null; renderApp(); });
+    document.getElementById('newApptAdminBtn')?.addEventListener('click', () => alert("Form tambah janji untuk admin Aethera Clinic"));
+    document.getElementById('newPatientAdminBtn')?.addEventListener('click', () => alert("Tambah pasien baru ke sistem"));
+    document.getElementById('addDoctorBtn')?.addEventListener('click', () => alert("Fitur tambah dokter (demo)"));
+    
+    document.querySelectorAll('.startExaminationBtn').forEach(btn => btn.addEventListener('click', (e) => { startExamination(btn.dataset.id); }));
+    document.querySelectorAll('.completeAppointmentBtn').forEach(btn => btn.addEventListener('click', (e) => { completeAppointment(btn.dataset.id); }));
+    
+    document.querySelectorAll('.adminCancelAppt').forEach(btn => btn.addEventListener('click', (e) => { appointments = appointments.filter(a => a.id !== btn.dataset.id); saveAppointments(); renderApp(); }));
+    document.querySelectorAll('.adminDeletePatient').forEach(btn => btn.addEventListener('click', (e) => { patients = patients.filter(p => p.id !== btn.dataset.id); savePatients(); renderApp(); }));
+    document.querySelectorAll('.toggleDoctorStatusBtn').forEach(btn => btn.addEventListener('click', () => alert("Status dokter berubah (simulasi)")));
+    
+    document.getElementById('filterReportBtn')?.addEventListener('click', () => { const startDate = document.getElementById('reportStartDate')?.value; const endDate = document.getElementById('reportEndDate')?.value; const reportDiv = document.getElementById('reportResult'); if (reportDiv) reportDiv.innerHTML = generateReportHTML(startDate, endDate); });
+    document.getElementById('printReportBtn')?.addEventListener('click', () => { window.print(); });
+    document.getElementById('saveSettingsBtn')?.addEventListener('click', () => { clinicSettings.clinicName = document.getElementById('setClinicName').value; clinicSettings.clinicAddress = document.getElementById('setClinicAddress').value; clinicSettings.clinicPhone = document.getElementById('setClinicPhone').value; clinicSettings.clinicEmail = document.getElementById('setClinicEmail').value; clinicSettings.workingHours = document.getElementById('setWorkingHours').value; saveClinicSettings(); document.getElementById('settingsMsg').innerHTML = "<span class='text-green-500'>✅ Pengaturan berhasil disimpan!</span>"; setTimeout(() => { document.getElementById('settingsMsg').innerHTML = ""; }, 3000); });
+    document.getElementById('changePassBtn')?.addEventListener('click', () => { const oldPass = document.getElementById('oldPass')?.value; const newPass = document.getElementById('newPass')?.value; const confirmPass = document.getElementById('confirmPass')?.value; if (!oldPass || !newPass) { document.getElementById('passMsg').innerHTML = "<span class='text-red-500'>Isi semua field</span>"; return; } if (newPass !== confirmPass) { document.getElementById('passMsg').innerHTML = "<span class='text-red-500'>Password baru tidak cocok</span>"; return; } if (changeAdminPassword(oldPass, newPass)) { document.getElementById('passMsg').innerHTML = "<span class='text-green-500'>✅ Password berhasil diubah! Silakan login ulang.</span>"; setTimeout(() => { adminLoggedIn = false; currentUserRole = null; renderApp(); }, 2000); } else { document.getElementById('passMsg').innerHTML = "<span class='text-red-500'>Password lama salah!</span>"; } });
+
+  // ========== FITUR TAMBAH PASIEN ==========
+  const addPatientBtn = document.getElementById('addPatientBtn');
+  const addPatientForm = document.getElementById('addPatientForm');
+  
+  if (addPatientBtn) {
+    // Hapus event listener lama jika ada
+    const newAddPatientBtn = addPatientBtn.cloneNode(true);
+    addPatientBtn.parentNode.replaceChild(newAddPatientBtn, addPatientBtn);
+    
+    newAddPatientBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (addPatientForm) {
+        addPatientForm.classList.toggle('hidden');
+        // Reset form saat membuka
+        if (!addPatientForm.classList.contains('hidden')) {
+          document.getElementById('newPatientName').value = '';
+          document.getElementById('newPatientEmail').value = '';
+          document.getElementById('newPatientPhone').value = '';
+          document.getElementById('newPatientAddress').value = '';
+        }
+      }
+    });
+  }
+  
+  const confirmAddPatientBtn = document.getElementById('confirmAddPatientBtn');
+  if (confirmAddPatientBtn) {
+    const newConfirmBtn = confirmAddPatientBtn.cloneNode(true);
+    confirmAddPatientBtn.parentNode.replaceChild(newConfirmBtn, confirmAddPatientBtn);
+    
+    newConfirmBtn.addEventListener('click', () => {
+      const name = document.getElementById('newPatientName')?.value.trim();
+      const email = document.getElementById('newPatientEmail')?.value.trim();
+      const phone = document.getElementById('newPatientPhone')?.value.trim();
+      const address = document.getElementById('newPatientAddress')?.value.trim();
+      
+      // Validasi
+      if (!name || !email) {
+        showToast('Nama dan Email wajib diisi!', 'error');
+        return;
+      }
+      
+      // Cek apakah email sudah terdaftar
+      const existingPatient = patients.find(p => p.email.toLowerCase() === email.toLowerCase());
+      if (existingPatient) {
+        showToast(`Email ${email} sudah terdaftar!`, 'error');
+        return;
+      }
+      
+      // Generate ID baru untuk pasien
+      const newId = `PAT${Date.now()}`;
+      
+      // Tambah ke array patients
+      patients.push({
+        id: newId,
+        name: name,
+        email: email,
+        phone: phone || '',
+        address: address || '',
+        registeredAt: new Date().toISOString()
+      });
+      
+      // Simpan ke localStorage
+      savePatients();
+      
+      // Reset form
+      document.getElementById('newPatientName').value = '';
+      document.getElementById('newPatientEmail').value = '';
+      document.getElementById('newPatientPhone').value = '';
+      document.getElementById('newPatientAddress').value = '';
+      
+      // Sembunyikan form
+      if (addPatientForm) addPatientForm.classList.add('hidden');
+      
+      // Refresh tampilan
+      renderApp();
+      
+      showToast(`Pasien ${name} berhasil ditambahkan!`, 'success');
+    });
+  }
+  
+  const cancelAddPatientBtn = document.getElementById('cancelAddPatientBtn');
+  if (cancelAddPatientBtn) {
+    const newCancelBtn = cancelAddPatientBtn.cloneNode(true);
+    cancelAddPatientBtn.parentNode.replaceChild(newCancelBtn, cancelAddPatientBtn);
+    
+    newCancelBtn.addEventListener('click', () => {
+      if (addPatientForm) addPatientForm.classList.add('hidden');
+      // Reset form
+      document.getElementById('newPatientName').value = '';
+      document.getElementById('newPatientEmail').value = '';
+      document.getElementById('newPatientPhone').value = '';
+      document.getElementById('newPatientAddress').value = '';
+    });
+  }
+  
+  // ========== HAPUS PASIEN ==========
+  const deletePatientButtons = document.querySelectorAll('.adminDeletePatient');
+  deletePatientButtons.forEach(btn => {
+    const newDeleteBtn = btn.cloneNode(true);
+    btn.parentNode.replaceChild(newDeleteBtn, btn);
+    
+    newDeleteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const patientId = newDeleteBtn.dataset.id;
+      const patientToDelete = patients.find(p => p.id === patientId);
+      
+      if (confirm(`Apakah Anda yakin ingin menghapus pasien "${patientToDelete?.name}"? Semua data janji pasien ini juga akan dihapus.`)) {
+        // Hapus pasien dari array patients
+        patients = patients.filter(p => p.id !== patientId);
+        
+        // Hapus juga semua janji (appointments) milik pasien ini
+        appointments = appointments.filter(a => a.patientEmail !== patientToDelete?.email);
+        
+        // Simpan perubahan
+        savePatients();
+        saveAppointments();
+        
+        // Refresh tampilan
+        renderApp();
+        
+        showToast(`Pasien ${patientToDelete?.name} berhasil dihapus!`, 'success');
+      }
+    });
+  });
+
+      // ========== FITUR TAMBAH DOKTER ==========
+  const addDoctorBtn = document.getElementById('addDoctorBtn');
+  const addDoctorForm = document.getElementById('addDoctorForm');
+  
+  if (addDoctorBtn) {
+    addDoctorBtn.addEventListener('click', () => {
+      if (addDoctorForm) {
+        addDoctorForm.classList.toggle('hidden');
+      }
+    });
+  }
+  
+  const confirmAddBtn = document.getElementById('confirmAddDoctorBtn');
+  if (confirmAddBtn) {
+    confirmAddBtn.addEventListener('click', () => {
+      const name = document.getElementById('newDoctorName')?.value.trim();
+      const specialization = document.getElementById('newDoctorSpecialization')?.value.trim();
+      const phone = document.getElementById('newDoctorPhone')?.value.trim();
+      const fee = parseInt(document.getElementById('newDoctorFee')?.value);
+      
+      if (!name || !specialization || !phone || !fee) {
+        alert('Harap isi semua field!');
+        return;
+      }
+      
+      // Generate ID baru
+      const newId = `DOC${String(doctors.length + 1).padStart(3, '0')}`;
+      
+      // Tambah ke array doctors
+      doctors.push({
+        id: newId,
+        name: name,
+        specialization: specialization,
+        phone: phone,
+        fee: fee,
+        status: "Available"
+      });
+      
+      // Simpan ke localStorage
+      localStorage.setItem('hospitalDoctors', JSON.stringify(doctors));
+      
+      // Reset form
+      document.getElementById('newDoctorName').value = '';
+      document.getElementById('newDoctorSpecialization').value = '';
+      document.getElementById('newDoctorPhone').value = '';
+      document.getElementById('newDoctorFee').value = '';
+      
+      // Sembunyikan form
+      if (addDoctorForm) addDoctorForm.classList.add('hidden');
+      
+      // Refresh tampilan
+      renderApp();
+      
+      alert(`Dokter ${name} berhasil ditambahkan!`);
+    });
+  }
+  
+  const cancelAddBtn = document.getElementById('cancelAddDoctorBtn');
+  if (cancelAddBtn) {
+    cancelAddBtn.addEventListener('click', () => {
+      if (addDoctorForm) addDoctorForm.classList.add('hidden');
+      // Reset form
+      document.getElementById('newDoctorName').value = '';
+      document.getElementById('newDoctorSpecialization').value = '';
+      document.getElementById('newDoctorPhone').value = '';
+      document.getElementById('newDoctorFee').value = '';
+    });
+  }
+  
+  // ========== FITUR TOGGLE STATUS DOKTER (BISA DIKLIK) ==========
+  document.querySelectorAll('.toggleDoctorStatusBtn').forEach(btn => {
+    // Hapus event listener lama jika ada
+    const newBtn = btn.cloneNode(true);
+    btn.parentNode.replaceChild(newBtn, btn);
+    
+    newBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const doctorId = newBtn.dataset.id;
+      const doctor = doctors.find(d => d.id === doctorId);
+      
+      if (doctor) {
+        // Toggle status
+        doctor.status = doctor.status === "Available" ? "Off" : "Available";
+        
+        // Update tampilan badge status
+        const statusSpan = document.querySelector(`.status-badge-${doctorId}`);
+        if (statusSpan) {
+          if (doctor.status === 'Available') {
+            statusSpan.className = `status-badge-${doctorId} px-2 py-1 rounded-full text-xs bg-green-100 text-green-700`;
+            statusSpan.innerText = 'Tersedia';
+          } else {
+            statusSpan.className = `status-badge-${doctorId} px-2 py-1 rounded-full text-xs bg-red-100 text-red-700`;
+            statusSpan.innerText = 'Libur';
+          }
+        }
+        
+        // Update icon toggle
+        const icon = newBtn.querySelector('i');
+        if (icon) {
+          if (doctor.status === 'Available') {
+            icon.className = 'fas fa-toggle-on text-2xl text-primary-600';
+          } else {
+            icon.className = 'fas fa-toggle-off text-2xl text-gray-400';
+          }
+        }
+        
+        // Update dataset
+        newBtn.dataset.status = doctor.status;
+        
+        // Simpan ke localStorage
+        localStorage.setItem('hospitalDoctors', JSON.stringify(doctors));
+        
+        // Tampilkan notifikasi
+        const message = doctor.status === 'Available' ? 
+          `${doctor.name} sekarang TERSEDIA` : 
+          `${doctor.name} sekarang LIBUR`;
+        showToast(message, doctor.status === 'Available' ? 'success' : 'info');
+      }
+    });
+  });
+  
+  // Fungsi showToast untuk notifikasi
+  function showToast(message, type = 'success') {
+    const toast = document.createElement('div');
+    toast.className = `fixed bottom-4 right-4 px-6 py-3 rounded-lg shadow-lg text-white z-50 transition-all duration-300 ${
+      type === 'success' ? 'bg-green-500' : 'bg-blue-500'
+    }`;
+    toast.innerHTML = `<i class="fas ${type === 'success' ? 'fa-check-circle' : 'fa-info-circle'} mr-2"></i>${message}`;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      setTimeout(() => toast.remove(), 300);
+    }, 3000);
+  }
+  }
+  
+  // Expose fungsi ke global untuk onclick
+  window.showAntrianBySpesialisasi = showAntrianBySpesialisasi;
+  window.currentView = currentView;
+  window.renderApp = renderApp;
+  
+  setupInitialAdmin();
+  loadDataFromStorage();
+  renderApp();
+</script>
+</body>
+</html>
